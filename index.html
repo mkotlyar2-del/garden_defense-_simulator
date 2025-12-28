@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Garden Defense - Protect the Flower!</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #1a2e05;
+            color: #f8fafc;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            overflow: hidden;
+            display: flex;
+            height: 100vh;
+        }
+        canvas {
+            background-color: #4ade80; 
+            border-radius: 12px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
+            cursor: crosshair;
+            display: block;
+            border: 8px solid #3f6212;
+        }
+        .ui-panel {
+            width: 320px;
+            background-color: #2d4a10;
+            border-left: 4px solid #3f6212;
+            padding: 1.5rem;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+        .tower-card {
+            background: #3f6212;
+            border: 2px solid transparent;
+            transition: all 0.2s;
+            cursor: pointer;
+            border-radius: 12px;
+            user-select: none;
+        }
+        .tower-card:hover:not(.limit-reached) {
+            border-color: #fde047;
+            background: #4d7c0f;
+        }
+        .tower-card.selected {
+            border-color: #fde047;
+            background: #65a30d;
+            box-shadow: 0 0 15px rgba(253, 224, 71, 0.3);
+        }
+        .tower-card.limit-reached {
+            background: #450a0a !important;
+            border-color: #991b1b !important;
+            cursor: not-allowed;
+            opacity: 0.8;
+        }
+        #game-container {
+            flex-grow: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+            position: relative;
+            background-image: radial-gradient(#365314 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        .overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(26, 46, 5, 0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 50;
+        }
+        
+        #upgrade-menu {
+            position: absolute;
+            background: #3f6212;
+            border: 3px solid #fde047;
+            border-radius: 12px;
+            padding: 1rem;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            z-index: 100;
+            min-width: 200px;
+        }
+
+        #top-sun-counter {
+            position: absolute;
+            top: 2rem;
+            left: 2rem;
+            background: rgba(45, 74, 16, 0.85);
+            padding: 0.5rem 1.25rem;
+            border-radius: 9999px;
+            border: 2px solid #fde047;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);
+            pointer-events: none;
+            z-index: 40;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        #swarm-alert {
+            position: absolute;
+            top: 20%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(153, 27, 27, 0.9);
+            color: #fff;
+            padding: 1.5rem 3rem;
+            border-radius: 12px;
+            border: 4px solid #facc15;
+            font-weight: 900;
+            font-size: 2.5rem;
+            z-index: 100;
+            animation: pulse-sun 0.4s infinite;
+            pointer-events: none;
+            text-shadow: 2px 2px 0px #000;
+        }
+
+        @keyframes pulse-sun {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        .sun-button-active {
+            background-color: #facc15 !important;
+            color: #14532d !important;
+            animation: pulse-sun 0.8s infinite ease-in-out;
+            border-color: #ca8a04 !important;
+        }
+
+        #shovel-btn.active {
+            background: #991b1b;
+            border-color: #ef4444;
+            box-shadow: 0 0 15px rgba(239, 68, 68, 0.5);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div id="top-sun-counter">
+            <span class="text-xl">☀️</span>
+            <span id="top-money-display" class="text-xl font-bold text-yellow-400">500</span>
+        </div>
+
+        <div id="swarm-alert" class="hidden">🚨 ANT SWARM! 🚨</div>
+
+        <canvas id="gameCanvas"></canvas>
+        
+        <div id="upgrade-menu" class="hidden">
+            <h3 id="upgrade-title" class="text-yellow-400 font-bold mb-1">Plant Name</h3>
+            <p id="upgrade-stats" class="text-xs text-green-100 mb-3">Level: 1</p>
+            
+            <div id="target-setting-group" class="mb-4">
+                <p class="text-[10px] text-green-300 uppercase font-bold mb-1">Target Priority</p>
+                <button onclick="cycleTargeting()" class="w-full bg-green-800 hover:bg-green-700 text-white text-xs py-2 px-2 rounded flex justify-between items-center border border-green-600">
+                    <span id="target-mode-label">First</span>
+                    <span class="text-yellow-400">🔄</span>
+                </button>
+            </div>
+
+            <button id="upgrade-btn" onclick="upgradeSelectedTower()" class="w-full bg-yellow-500 hover:bg-yellow-400 text-green-900 font-bold py-2 rounded mb-2 text-sm disabled:opacity-50">
+                UPGRADE (☀️ 100)
+            </button>
+            <button onclick="closeUpgradeMenu()" class="w-full bg-red-800 hover:bg-red-700 text-white font-bold py-1 rounded text-xs">
+                CLOSE
+            </button>
+        </div>
+
+        <div id="start-overlay" class="overlay">
+            <h1 class="text-5xl font-bold mb-4 text-yellow-400">GARDEN DEFENSE</h1>
+            <p class="mb-8 text-green-200 text-center max-w-md italic">Protect the Sunflower from the pests!</p>
+            <button onclick="startGame()" class="bg-yellow-500 hover:bg-yellow-400 text-green-900 px-12 py-4 rounded-full font-bold text-2xl transition-all transform hover:scale-110 shadow-lg">
+                START GARDENING
+            </button>
+        </div>
+
+        <div id="gameover-overlay" class="overlay hidden">
+            <h2 class="text-4xl font-bold mb-2 text-orange-400">GARDEN OVERRUN</h2>
+            <p id="final-stats" class="mb-8 text-green-100">Waves Survived: 0</p>
+            <button onclick="location.reload()" class="bg-green-700 hover:bg-green-600 text-white px-8 py-3 rounded-full font-bold transition-all">
+                TRY AGAIN
+            </button>
+        </div>
+    </div>
+
+    <div class="ui-panel">
+        <div class="flex justify-between items-center mb-2">
+            <div>
+                <p class="text-xs text-green-300 uppercase tracking-wider">Sunlight</p>
+                <p id="money-display" class="text-2xl font-bold text-yellow-400">☀️ 500</p>
+            </div>
+            <div class="text-right">
+                <p class="text-xs text-green-300 uppercase tracking-wider">Petals Left</p>
+                <p id="lives-display" class="text-2xl font-bold text-pink-400">❤️ 20</p>
+            </div>
+        </div>
+
+        <div class="flex gap-2 mb-4">
+            <button id="inf-sun-btn" onclick="toggleInfiniteSun()" class="flex-1 bg-green-900 hover:bg-green-800 text-yellow-400 font-bold py-3 rounded-xl border-b-4 border-green-950 flex flex-col items-center justify-center leading-none transition-all">
+                <span class="text-xs uppercase opacity-75 mb-1">Infinity</span>
+                <span class="text-lg">☀️ ON/OFF</span>
+            </button>
+            <button id="shovel-btn" onclick="toggleShovel()" class="flex-1 bg-gray-700 border-2 border-gray-500 text-white font-bold py-3 rounded-xl transition-all flex items-center justify-center gap-2">
+                <span class="text-xl">⚒️</span> SHOVEL
+            </button>
+        </div>
+
+        <div class="border-t border-green-800 pt-4">
+            <p class="text-xs text-green-300 uppercase tracking-wider mb-3">Seed Shop</p>
+            <div id="shop-basic" class="tower-card p-3 mb-3" onclick="selectTowerType('basic')">
+                <div class="flex justify-between items-center mb-1">
+                    <span class="font-bold text-green-200">Snapdragon</span>
+                    <span class="text-yellow-400 font-bold text-sm">☀️ 100</span>
+                </div>
+                <p id="basic-count-label" class="text-[10px] text-green-400 mt-1">Limit: 0 / 10</p>
+            </div>
+            <div id="shop-roller" class="tower-card p-3 mb-3" onclick="selectTowerType('roller')">
+                <div class="flex justify-between items-center mb-1">
+                    <span class="font-bold text-gray-300">Spike Roller</span>
+                    <span class="text-yellow-400 font-bold text-sm">☀️ 50</span>
+                </div>
+                <p id="roller-count-label" class="text-[10px] text-gray-400 mt-1">Limit: 0 / 1</p>
+            </div>
+            <div id="shop-pepper" class="tower-card p-3 mb-3" onclick="selectTowerType('pepper')">
+                <div class="flex justify-between items-center mb-1">
+                    <span class="font-bold text-orange-400">Pepper Launcher</span>
+                    <span class="text-yellow-400 font-bold text-sm">☀️ 150</span>
+                </div>
+                <p id="pepper-count-label" class="text-[10px] text-orange-300 mt-1">Limit: 0 / 5</p>
+            </div>
+            <div id="shop-tomato" class="tower-card p-3 mb-3" onclick="selectTowerType('tomato')">
+                <div class="flex justify-between items-center mb-1">
+                    <span class="font-bold text-red-500">Tomato Bomb</span>
+                    <span class="text-yellow-400 font-bold text-sm">☀️ 500</span>
+                </div>
+                <p id="tomato-count-label" class="text-[10px] text-red-400 mt-1">Limit: 0 / 1</p>
+            </div>
+            <div id="shop-railcorn" class="tower-card p-3 mb-3" onclick="selectTowerType('railcorn')">
+                <div class="flex justify-between items-center mb-1">
+                    <span class="font-bold text-blue-300">Rail Corn Gun</span>
+                    <span class="text-yellow-400 font-bold text-sm">☀️ 350</span>
+                </div>
+                <p id="railcorn-count-label" class="text-[10px] text-blue-400 mt-1">Limit: 0 / 3</p>
+            </div>
+            <div id="shop-sniper" class="tower-card p-3 mb-3" onclick="selectTowerType('sniper')">
+                <div class="flex justify-between items-center mb-1">
+                    <span class="font-bold text-blue-200">Pine Pylon</span>
+                    <span class="text-yellow-400 font-bold text-sm">☀️ 250</span>
+                </div>
+                <p id="sniper-count-label" class="text-[10px] text-blue-300 mt-1">Limit: 0 / 5</p>
+            </div>
+            <div id="shop-slow" class="tower-card p-3 mb-3" onclick="selectTowerType('slow')">
+                <div class="flex justify-between items-center mb-1">
+                    <span class="font-bold text-pink-200">Frost Fern</span>
+                    <span class="text-yellow-400 font-bold text-sm">☀️ 200</span>
+                </div>
+                <p id="slow-count-label" class="text-[10px] text-pink-300 mt-1">Limit: 0 / 10</p>
+            </div>
+        </div>
+
+        <div class="mt-auto border-t border-green-800 pt-4">
+            <button id="next-wave-btn" onclick="startWave()" class="w-full bg-yellow-600 hover:bg-yellow-500 text-white py-3 rounded-xl font-bold transition-all disabled:opacity-50">
+                NEXT WAVE: <span id="wave-display">1</span>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- AUDIO ENGINE ---
+        const AudioEngine = {
+            ctx: null,
+            init() {
+                if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+            },
+            play(type) {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                const now = this.ctx.currentTime;
+
+                switch(type) {
+                    case 'click':
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(440, now);
+                        osc.frequency.exponentialRampToValueAtTime(110, now + 0.1);
+                        gain.gain.setValueAtTime(0.1, now);
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                        osc.start(now);
+                        osc.stop(now + 0.1);
+                        break;
+                    case 'plant':
+                        osc.type = 'square';
+                        osc.frequency.setValueAtTime(150, now);
+                        osc.frequency.exponentialRampToValueAtTime(300, now + 0.2);
+                        gain.gain.setValueAtTime(0.05, now);
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+                        osc.start(now);
+                        osc.stop(now + 0.2);
+                        break;
+                    case 'shoot':
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(800, now);
+                        osc.frequency.exponentialRampToValueAtTime(200, now + 0.05);
+                        gain.gain.setValueAtTime(0.03, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+                        osc.start(now);
+                        osc.stop(now + 0.1);
+                        break;
+                    case 'hit':
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(100, now);
+                        gain.gain.setValueAtTime(0.02, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                        osc.start(now);
+                        osc.stop(now + 0.05);
+                        break;
+                    case 'explosion':
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(60, now);
+                        osc.frequency.exponentialRampToValueAtTime(10, now + 0.5);
+                        gain.gain.setValueAtTime(0.1, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+                        osc.start(now);
+                        osc.stop(now + 0.5);
+                        break;
+                    case 'roller':
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(200, now);
+                        osc.frequency.setValueAtTime(100, now + 0.05);
+                        gain.gain.setValueAtTime(0.05, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+                        osc.start(now);
+                        osc.stop(now + 0.1);
+                        break;
+                }
+            }
+        };
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const TILE_SIZE = 60;
+        const GRID_WIDTH = 12;
+        const GRID_HEIGHT = 9;
+
+        canvas.width = GRID_WIDTH * TILE_SIZE;
+        canvas.height = GRID_HEIGHT * TILE_SIZE;
+
+        const TARGETING_MODES = ['First', 'Last', 'Strongest', 'Weakest'];
+
+        let gameState = {
+            money: 500,
+            infiniteSun: false,
+            lives: 20,
+            wave: 0,
+            isWaveActive: false,
+            isSpawning: false,
+            selectedTowerType: null,
+            selectedTowerForUpgrade: null,
+            shovelMode: false,
+            towers: [],
+            enemies: [],
+            projectiles: [],
+            explosions: [], 
+            rollers: [],
+            path: [],
+            highlands: [
+                {x: 5, y: 1}, {x: 6, y: 1}, {x: 5, y: 2}, {x: 6, y: 2}, 
+                {x: 0, y: 7}, {x: 0, y: 8}, {x: 1, y: 7}, {x: 1, y: 8}, 
+                {x: 11, y: 7}, {x: 11, y: 8}, {x: 10, y: 7}, {x: 10, y: 8} 
+            ],
+            gameActive: false
+        };
+
+        const TOWER_TYPES = {
+            basic: { name: 'Snapdragon', id: 'basic', emoji: '🌱', cost: 100, range: 150, damage: 20, fireRate: 800, pColor: '#4ade80', maxLimit: 10, maxLevel: 999 },
+            roller: { name: 'Spike Roller', id: 'roller', emoji: '⚙️', cost: 50, range: 0, damage: 20, fireRate: 3500, isRollerPlant: true, maxLimit: 1, maxLevel: 10 },
+            pepper: { name: 'Pepper Launcher', id: 'pepper', emoji: '🌶️', cost: 150, range: 180, damage: 10, fireRate: 1000, pColor: '#f97316', isBurn: true, maxLimit: 5, maxLevel: 999 },
+            tomato: { name: 'Tomato Bomb', id: 'tomato', emoji: '🍅', cost: 500, range: 2000, damage: 70, fireRate: 4000, pColor: '#ef4444', isMissile: true, maxLimit: 1, maxLevel: 999 },
+            sniper: { name: 'Pine Pylon', id: 'sniper', emoji: '🌲', cost: 250, range: 350, damage: 100, fireRate: 2500, pColor: '#0ea5e9', maxLimit: 5, maxLevel: 999 },
+            railcorn: { name: 'Rail Corn Gun', id: 'railcorn', emoji: '🌽', cost: 350, range: 450, damage: 180, fireRate: 5000, pColor: '#fbbf24', highlandOnly: true, maxLimit: 3, maxLevel: 999 },
+            slow: { name: 'Frost Fern', id: 'slow', emoji: '❄️', cost: 200, range: 130, damage: 5, fireRate: 1000, pColor: '#f472b6', isSlow: true, slowStrength: 0.4, slowDuration: 1500, maxLimit: 10, maxLevel: 999 }
+        };
+
+        const ENEMY_TYPES = [
+            { name: 'Beetle', id: 'beetle', emoji: '🪲', hp: 50, speed: 1.5, bounty: 15, size: 18 },
+            { name: 'Ant', id: 'ant', emoji: '🐜', hp: 100, speed: 1.2, bounty: 25, size: 16, dodgeChance: 0.25 },
+            { name: 'Snail', id: 'snail', emoji: '🐌', hp: 250, speed: 0.6, bounty: 40, size: 24 },
+            { name: 'Bee', id: 'bee', emoji: '🐝', hp: 40, speed: 2.8, bounty: 25, size: 15 }
+        ];
+
+        function initPath() {
+            const p = [];
+            for (let x = 0; x < 3; x++) p.push({x, y: 2});
+            for (let y = 2; y < 7; y++) p.push({x: 2, y});
+            for (let x = 2; x < 9; x++) p.push({x, y: 6});
+            for (let y = 6; y > 1; y--) p.push({x: 8, y: y});
+            for (let x = 8; x < 12; x++) p.push({x, y: 2});
+            gameState.path = p;
+        }
+
+        function isPath(x, y) { return gameState.path.some(node => node.x === x && node.y === y); }
+        function isHighland(x, y) { return gameState.highlands.some(node => node.x === x && node.y === y); }
+
+        function drawGrid() {
+            ctx.fillStyle = '#4ade80'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            gameState.highlands.forEach(tile => { ctx.fillStyle = '#94a3b8'; ctx.fillRect(tile.x * TILE_SIZE, tile.y * TILE_SIZE, TILE_SIZE, TILE_SIZE); });
+            ctx.fillStyle = '#78350f';
+            gameState.path.forEach(node => { ctx.fillRect(node.x * TILE_SIZE, node.y * TILE_SIZE, TILE_SIZE, TILE_SIZE); });
+            ctx.beginPath(); ctx.strokeStyle = 'rgba(0, 0, 0, 0.08)'; ctx.lineWidth = 1;
+            for (let x = 0; x <= GRID_WIDTH; x++) { ctx.moveTo(x * TILE_SIZE, 0); ctx.lineTo(x * TILE_SIZE, canvas.height); }
+            for (let y = 0; y <= GRID_HEIGHT; y++) { ctx.moveTo(0, y * TILE_SIZE); ctx.lineTo(canvas.width, y * TILE_SIZE); }
+            ctx.stroke();
+            const end = gameState.path[gameState.path.length - 1];
+            ctx.font = '40px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText('🌻', (end.x + 0.5) * TILE_SIZE, (end.y + 0.5) * TILE_SIZE);
+        }
+
+        function upgradeSelectedTower() {
+            if (gameState.selectedTowerForUpgrade) {
+                const success = gameState.selectedTowerForUpgrade.upgrade();
+                if (success) {
+                    AudioEngine.play('plant');
+                    const isMax = gameState.selectedTowerForUpgrade.level >= gameState.selectedTowerForUpgrade.type.maxLevel;
+                    document.getElementById('upgrade-stats').innerText = `Level: ${gameState.selectedTowerForUpgrade.level} ${isMax ? '(MAX)' : ''}`;
+                    document.getElementById('upgrade-btn').innerText = isMax ? 'MAXED OUT' : `UPGRADE (☀️ ${gameState.selectedTowerForUpgrade.upgradeCost})`;
+                    document.getElementById('upgrade-btn').disabled = isMax;
+                }
+            }
+        }
+
+        function toggleInfiniteSun() {
+            AudioEngine.play('click');
+            gameState.infiniteSun = !gameState.infiniteSun;
+            const btn = document.getElementById('inf-sun-btn');
+            if (gameState.infiniteSun) btn.classList.add('sun-button-active');
+            else btn.classList.remove('sun-button-active');
+            updateMoneyUI();
+        }
+
+        function toggleShovel() {
+            AudioEngine.play('click');
+            gameState.shovelMode = !gameState.shovelMode;
+            if (gameState.shovelMode) {
+                gameState.selectedTowerType = null;
+                document.querySelectorAll('.tower-card').forEach(el => el.classList.remove('selected'));
+                document.getElementById('shovel-btn').classList.add('active');
+            } else {
+                document.getElementById('shovel-btn').classList.remove('active');
+            }
+        }
+
+        function updateMoneyUI() {
+            if (gameState.infiniteSun) gameState.money = 99999;
+            document.getElementById('money-display').innerText = gameState.infiniteSun ? "☀️ ∞" : `☀️ ${gameState.money}`;
+            document.getElementById('top-money-display').innerText = gameState.infiniteSun ? "∞" : gameState.money;
+            updateShopUI();
+        }
+
+        function updateShopUI() {
+            Object.values(TOWER_TYPES).forEach(type => {
+                const count = gameState.towers.filter(t => t.type.id === type.id).length;
+                const card = document.getElementById(`shop-${type.id}`);
+                const label = document.getElementById(`${type.id}-count-label`);
+                if (label) label.innerText = `Limit: ${count} / ${type.maxLimit}`;
+                if (count >= type.maxLimit) card.classList.add('limit-reached');
+                else card.classList.remove('limit-reached');
+            });
+        }
+
+        class Enemy {
+            constructor(type, waveFactor) {
+                this.type = type; this.hp = type.hp * waveFactor; this.maxHp = this.hp;
+                this.speed = type.speed; this.originalSpeed = type.speed;
+                this.pathIndex = 0;
+                this.x = (gameState.path[0].x + 0.5) * TILE_SIZE;
+                this.y = (gameState.path[0].y + 0.5) * TILE_SIZE;
+                this.progress = 0; this.slowTimer = 0; this.burnTimer = 0;
+                this.dodgeChance = type.dodgeChance || 0;
+            }
+            takeDamage(amount, source = 'direct') {
+                if (source === 'projectile' && this.dodgeChance > 0 && Math.random() < this.dodgeChance) return;
+                this.hp -= amount;
+                if (source !== 'dot') AudioEngine.play('hit');
+            }
+            update() {
+                if (this.slowTimer > 0) { this.speed = this.originalSpeed * 0.4; this.slowTimer -= 16; } else { this.speed = this.originalSpeed; }
+                if (this.burnTimer > 0) { this.takeDamage(0.2, 'dot'); this.burnTimer -= 16; }
+                const targetNode = gameState.path[this.pathIndex + 1];
+                if (!targetNode) { gameState.lives--; return true; }
+                const tx = (targetNode.x + 0.5) * TILE_SIZE, ty = (targetNode.y + 0.5) * TILE_SIZE;
+                const dx = tx - this.x, dy = ty - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < this.speed) { this.pathIndex++; this.progress += dist; } 
+                else { this.x += (dx / dist) * this.speed; this.y += (dy / dist) * this.speed; this.progress += this.speed; }
+                return this.hp <= 0;
+            }
+            draw() {
+                ctx.font = `${this.type.size * 1.5}px serif`;
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText(this.type.emoji, this.x, this.y);
+                const barWidth = 30;
+                ctx.fillStyle = '#450a0a'; ctx.fillRect(this.x - barWidth/2, this.y - 25, barWidth, 4);
+                ctx.fillStyle = '#ef4444'; ctx.fillRect(this.x - barWidth/2, this.y - 25, barWidth * (this.hp / this.maxHp), 4);
+            }
+        }
+
+        class Tower {
+            constructor(type, x, y) {
+                this.type = {...type};
+                this.x = (x + 0.5) * TILE_SIZE; this.y = (y + 0.5) * TILE_SIZE;
+                this.gridX = x; this.gridY = y;
+                this.lastShot = 0; this.level = 1; this.targetMode = 'First';
+                this.totalSpent = type.cost;
+                this.upgradeCost = Math.floor(type.cost * 1.5);
+                if (isHighland(x, y) && this.type.range > 0 && this.type.id !== 'tomato') this.type.range *= 1.5;
+            }
+            upgrade() {
+                if (this.level >= this.type.maxLevel) return false;
+                if (gameState.money >= this.upgradeCost) {
+                    if (!gameState.infiniteSun) gameState.money -= this.upgradeCost;
+                    this.totalSpent += this.upgradeCost;
+                    this.level++;
+                    this.type.damage *= 1.4;
+                    this.type.fireRate *= 0.85; 
+                    this.upgradeCost = Math.floor(this.upgradeCost * 1.8);
+                    updateMoneyUI();
+                    return true;
+                }
+                return false;
+            }
+            update(now) {
+                if (now - this.lastShot < this.type.fireRate) return;
+                if (this.type.isRollerPlant) { 
+                    gameState.rollers.push(new SpikeRollerProjectile(this.type.damage)); 
+                    this.lastShot = now; 
+                    AudioEngine.play('roller');
+                    return; 
+                }
+                let inRange = gameState.enemies.filter(enemy => Math.sqrt((enemy.x - this.x)**2 + (enemy.y - this.y)**2) <= this.type.range);
+                if (inRange.length === 0) return;
+                let target = null;
+                switch(this.targetMode) {
+                    case 'First': target = inRange.reduce((p, c) => (c.progress > p.progress ? c : p)); break;
+                    case 'Last': target = inRange.reduce((p, c) => (c.progress < p.progress ? c : p)); break;
+                    case 'Strongest': target = inRange.reduce((p, c) => (c.hp > p.hp ? c : p)); break;
+                    case 'Weakest': target = inRange.reduce((p, c) => (c.hp < p.hp ? c : p)); break;
+                }
+                if (target) {
+                    if (this.type.isMissile) { for (let i = 0; i < 3; i++) gameState.projectiles.push(new TomatoMissile(this, target, (i-1)*35)); }
+                    else { gameState.projectiles.push(new Projectile(this, target)); }
+                    this.lastShot = now;
+                    AudioEngine.play('shoot');
+                }
+            }
+            draw() {
+                const isSelected = gameState.selectedTowerForUpgrade === this;
+                ctx.fillStyle = isSelected ? '#374151' : '#111827'; ctx.fillRect(this.x - 20, this.y - 20, 40, 40);
+                if (isSelected) { ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3; ctx.strokeRect(this.x - 20, this.y - 20, 40, 40); }
+                ctx.font = '32px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText(this.type.emoji, this.x, this.y);
+                const isMax = this.level >= this.type.maxLevel;
+                ctx.fillStyle = isMax ? '#f87171' : '#fde047'; ctx.font = 'bold 10px sans-serif'; 
+                ctx.fillText(isMax ? 'MAX' : `L${this.level}`, this.x + 12, this.y + 15);
+            }
+        }
+
+        class Projectile {
+            constructor(parent, target) {
+                this.x = parent.x; this.y = parent.y; this.target = target; this.type = parent.type;
+                this.speed = this.type.id === 'railcorn' ? 15 : 8;
+            }
+            update() {
+                if (this.target.hp <= 0) return true;
+                const dx = this.target.x - this.x, dy = this.target.y - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < this.speed) { this.onImpact(); return true; }
+                this.x += (dx / dist) * this.speed; this.y += (dy / dist) * this.speed; return false;
+            }
+            onImpact() {
+                this.target.takeDamage(this.type.damage, 'projectile');
+                if (this.type.isSlow) this.target.slowTimer = this.type.slowDuration;
+                if (this.type.isBurn) this.target.burnTimer = 3000;
+            }
+            draw() { ctx.fillStyle = this.type.pColor; ctx.beginPath(); ctx.arc(this.x, this.y, 5, 0, Math.PI * 2); ctx.fill(); }
+        }
+
+        class TomatoMissile extends Projectile {
+            constructor(parent, target, curveOffset) {
+                super(parent, target); this.startX = this.x; this.startY = this.y; this.curveOffset = curveOffset;
+                this.life = 0; this.maxLife = 50; this.splashRadius = 75;
+            }
+            update() {
+                this.life++; const t = Math.min(this.life / this.maxLife, 1);
+                const dx = this.target.x - this.startX, dy = this.target.y - this.startY;
+                const nextX = this.startX + dx * t, nextY = this.startY + dy * t;
+                const arc = Math.sin(Math.PI * t) * 120, side = Math.sin(Math.PI * t) * this.curveOffset;
+                const angle = Math.atan2(dy, dx);
+                this.x = nextX + Math.cos(angle + Math.PI/2) * side;
+                this.y = nextY + Math.sin(angle + Math.PI/2) * side - arc;
+                if (t >= 1) { this.onImpact(); return true; } return false;
+            }
+            onImpact() {
+                AudioEngine.play('explosion');
+                gameState.explosions.push(new Explosion(this.x, this.y, this.splashRadius));
+                gameState.enemies.forEach(e => {
+                    const dist = Math.sqrt((e.x - this.x)**2 + (e.y - this.y)**2);
+                    if (dist < this.splashRadius) e.takeDamage(this.type.damage, 'explosion');
+                });
+            }
+            draw() { ctx.fillStyle = '#f87171'; ctx.beginPath(); ctx.arc(this.x, this.y, 7, 0, Math.PI * 2); ctx.fill(); }
+        }
+
+        class SpikeRollerProjectile {
+            constructor(damage) {
+                this.damage = damage; this.speed = 5; 
+                this.pathIndex = gameState.path.length - 1;
+                this.x = (gameState.path[this.pathIndex].x + 0.5) * TILE_SIZE;
+                this.y = (gameState.path[this.pathIndex].y + 0.5) * TILE_SIZE;
+                this.hitEnemies = new Set(); this.rotation = 0; 
+            }
+            update() {
+                const targetIdx = this.pathIndex - 1; if (targetIdx < 0) return true;
+                const target = gameState.path[targetIdx];
+                const tx = (target.x + 0.5) * TILE_SIZE, ty = (target.y + 0.5) * TILE_SIZE;
+                const dx = tx - this.x, dy = ty - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < this.speed) { this.pathIndex--; this.hitEnemies.clear(); } 
+                else { this.x += (dx / dist) * this.speed; this.y += (dy / dist) * this.speed; this.rotation -= 0.15; }
+                gameState.enemies.forEach(enemy => { if (!this.hitEnemies.has(enemy) && Math.sqrt((enemy.x - this.x)**2 + (enemy.y - this.y)**2) < 35) { enemy.takeDamage(this.damage, 'roller'); this.hitEnemies.add(enemy); } });
+                return false;
+            }
+            draw() { ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.rotation); ctx.font = '38px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('⚙️', 0, 0); ctx.restore(); }
+        }
+
+        class Explosion {
+            constructor(x, y, radius) { this.x = x; this.y = y; this.radius = radius; this.life = 0; this.maxLife = 20; }
+            update() { this.life++; return this.life >= this.maxLife; }
+            draw() {
+                const alpha = 1 - (this.life / this.maxLife);
+                ctx.strokeStyle = `rgba(255, 100, 0, ${alpha * 0.5})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius * (this.life / this.maxLife), 0, Math.PI * 2); ctx.stroke();
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height); drawGrid();
+            gameState.towers.forEach(t => t.draw()); gameState.enemies.forEach(e => e.draw());
+            gameState.projectiles.forEach(p => p.draw()); gameState.rollers.forEach(r => r.draw());
+            gameState.explosions.forEach(ex => ex.draw());
+        }
+
+        function update(time) {
+            if (!gameState.gameActive) return;
+            updateMoneyUI();
+            document.getElementById('lives-display').innerText = `❤️ ${gameState.lives}`;
+            document.getElementById('wave-display').innerText = gameState.wave + 1;
+            if (gameState.lives <= 0) { endGame(); return; }
+            gameState.enemies = gameState.enemies.filter(e => {
+                const removed = e.update();
+                if (removed && e.hp <= 0) { if (!gameState.infiniteSun) gameState.money += e.type.bounty; }
+                return !removed;
+            });
+            gameState.projectiles = gameState.projectiles.filter(p => !p.update());
+            gameState.explosions = gameState.explosions.filter(ex => !ex.update());
+            gameState.rollers = gameState.rollers.filter(r => !r.update());
+            gameState.towers.forEach(t => t.update(time));
+            if (gameState.isWaveActive && !gameState.isSpawning && gameState.enemies.length === 0) {
+                gameState.isWaveActive = false; document.getElementById('next-wave-btn').disabled = false;
+            }
+            draw(); requestAnimationFrame(update);
+        }
+
+        canvas.addEventListener('mousemove', e => { 
+            const rect = canvas.getBoundingClientRect(); 
+            mousePos = { x: e.clientX - rect.left, y: e.clientY - rect.top }; 
+        });
+        let mousePos = { x: 0, y: 0 };
+
+        canvas.addEventListener('click', e => {
+            const gridX = Math.floor(mousePos.x / TILE_SIZE), gridY = Math.floor(mousePos.y / TILE_SIZE);
+            const towerIdx = gameState.towers.findIndex(t => t.gridX === gridX && t.gridY === gridY);
+            
+            if (gameState.shovelMode) {
+                if (towerIdx !== -1) { 
+                    AudioEngine.play('click');
+                    const t = gameState.towers[towerIdx];
+                    if (!gameState.infiniteSun) gameState.money += Math.floor(t.totalSpent / 2); 
+                    gameState.towers.splice(towerIdx, 1); closeUpgradeMenu(); updateShopUI();
+                }
+                return;
+            }
+            
+            if (towerIdx !== -1) { 
+                AudioEngine.play('click');
+                showUpgradeMenu(gameState.towers[towerIdx], e.clientX, e.clientY); 
+                return; 
+            }
+            
+            if (gameState.selectedTowerType) {
+                const type = TOWER_TYPES[gameState.selectedTowerType];
+                const count = gameState.towers.filter(t => t.type.id === type.id).length;
+                if (count >= type.maxLimit) return;
+                
+                if (!isPath(gridX, gridY) && (gameState.infiniteSun || gameState.money >= type.cost)) {
+                    const onHigh = isHighland(gridX, gridY);
+                    if (type.highlandOnly && !onHigh) return;
+                    if (!type.highlandOnly && onHigh) return;
+                    if (gameState.towers.some(t => t.gridX === gridX && t.gridY === gridY)) return;
+                    
+                    if (!gameState.infiniteSun) gameState.money -= type.cost;
+                    gameState.towers.push(new Tower(type, gridX, gridY));
+                    AudioEngine.play('plant');
+                    updateMoneyUI();
+                }
+            } else closeUpgradeMenu();
+        });
+
+        function selectTowerType(id) {
+            AudioEngine.play('click');
+            gameState.shovelMode = false; document.getElementById('shovel-btn').classList.remove('active');
+            const type = TOWER_TYPES[id];
+            const count = gameState.towers.filter(t => t.type.id === type.id).length;
+            if (count >= type.maxLimit) return;
+            gameState.selectedTowerType = (gameState.selectedTowerType === id) ? null : id;
+            document.querySelectorAll('.tower-card').forEach(el => el.classList.remove('selected'));
+            if (gameState.selectedTowerType) document.getElementById(`shop-${id}`).classList.add('selected');
+        }
+
+        function showUpgradeMenu(tower, x, y) {
+            gameState.selectedTowerForUpgrade = tower;
+            const menu = document.getElementById('upgrade-menu');
+            const isMax = tower.level >= tower.type.maxLevel;
+            document.getElementById('upgrade-title').innerText = tower.type.name;
+            document.getElementById('upgrade-stats').innerText = `Level: ${tower.level} ${isMax ? '(MAX)' : ''}`;
+            document.getElementById('upgrade-btn').innerText = isMax ? 'MAXED OUT' : `UPGRADE (☀️ ${tower.upgradeCost})`;
+            document.getElementById('upgrade-btn').disabled = isMax;
+            document.getElementById('target-mode-label').innerText = tower.targetMode;
+            menu.classList.remove('hidden');
+            menu.style.left = `${Math.min(x + 10, window.innerWidth - 220)}px`;
+            menu.style.top = `${Math.min(y - 75, window.innerHeight - 250)}px`;
+        }
+
+        function cycleTargeting() {
+            AudioEngine.play('click');
+            if (gameState.selectedTowerForUpgrade) {
+                const currentIdx = TARGETING_MODES.indexOf(gameState.selectedTowerForUpgrade.targetMode);
+                const nextIdx = (currentIdx + 1) % TARGETING_MODES.length;
+                gameState.selectedTowerForUpgrade.targetMode = TARGETING_MODES[nextIdx];
+                document.getElementById('target-mode-label').innerText = TARGETING_MODES[nextIdx];
+            }
+        }
+
+        function closeUpgradeMenu() { 
+            gameState.selectedTowerForUpgrade = null; 
+            document.getElementById('upgrade-menu').classList.add('hidden'); 
+        }
+
+        async function startWave() {
+            if (gameState.isWaveActive || !gameState.gameActive) return;
+            AudioEngine.play('click');
+            gameState.wave++; gameState.isWaveActive = true; gameState.isSpawning = true;
+            document.getElementById('next-wave-btn').disabled = true;
+            
+            if (gameState.wave === 10) {
+                const alert = document.getElementById('swarm-alert');
+                alert.classList.remove('hidden');
+                setTimeout(() => alert.classList.add('hidden'), 3000);
+                let spawned = 0, count = 60;
+                const interval = setInterval(() => {
+                    gameState.enemies.push(new Enemy(ENEMY_TYPES.find(e => e.id === 'ant'), 1 + gameState.wave * 0.1));
+                    if (++spawned >= count) { gameState.isSpawning = false; clearInterval(interval); }
+                }, 100);
+            } else {
+                let spawned = 0, count = 6 + gameState.wave * 2;
+                const interval = setInterval(() => {
+                    const type = ENEMY_TYPES[Math.floor(Math.random() * Math.min(ENEMY_TYPES.length, Math.floor(gameState.wave/2)+1))];
+                    gameState.enemies.push(new Enemy(type, 1 + gameState.wave * 0.1));
+                    if (++spawned >= count) { gameState.isSpawning = false; clearInterval(interval); }
+                }, 800);
+            }
+        }
+
+        function startGame() { 
+            AudioEngine.init(); 
+            AudioEngine.play('click');
+            document.getElementById('start-overlay').classList.add('hidden'); 
+            gameState.gameActive = true; 
+            initPath(); 
+            requestAnimationFrame(update); 
+        }
+
+        function endGame() { 
+            gameState.gameActive = false; 
+            document.getElementById('gameover-overlay').classList.remove('hidden'); 
+            document.getElementById('final-stats').innerText = `Waves Survived: ${gameState.wave}`; 
+        }
+
+        initPath(); draw(); updateMoneyUI();
+    </script>
+</body>
+</html>
